@@ -97,7 +97,7 @@ kbd{padding:1px 5px;border:1px solid var(--line);border-radius:5px;background:#1
  <button id="pause">暂停 P</button><button id="restart">重开 R</button>
  <button id="bomb">炸弹 X</button><button id="summon">召唤 C</button><button id="sound">音效 开</button>
 </div>
-<div class="tip"><kbd>WASD</kbd>/方向键或<kbd>鼠标</kbd>移动 · 自动开火 · <kbd>X</kbd> 炸弹清屏 · <kbd>C</kbd> 召唤友机（蜂巢母舰专属）· 捡 <b style="color:#fbbf24">P</b> 升火力 · <b style="color:#38bdf8">S</b> 护盾 · <b style="color:#f43f5e">♥</b> 加命 · <b style="color:#a78bfa">B</b> 加炸弹</div>
+<div class="tip"><kbd>WASD</kbd>/方向键或<kbd>鼠标</kbd>移动 · 自动开火 · <kbd>X</kbd> 炸弹清屏 · <kbd>C</kbd> 召唤自律僚机（蜂巢母舰专属，最多 2 架，可机甲进化）· 捡 <b style="color:#fbbf24">P</b> 升火力 · <b style="color:#38bdf8">S</b> 护盾 · <b style="color:#f43f5e">♥</b> 加命 · <b style="color:#a78bfa">B</b> 加炸弹</div>
 </div>
 <div id="toasts"></div>
 <script>
@@ -114,10 +114,10 @@ var els={score:$('hScore'),wave:$('hWave'),power:$('hPower'),bomb:$('hBomb'),bes
 /* ======================= 配置数据 ======================= */
 /* 难度：exp>0 时数量与强度按 exp^(wave-1) 指数增长，否则线性 */
 var DIFF=[
- {name:'新兵',tag:'轻松',hp:.7,spd:.85,fire:1.25,count:.8,lin:.10,exp:0,desc:'敌人更弱、弹幕稀疏，先熟悉手感'},
- {name:'精英',tag:'标准',hp:1,spd:1,fire:1,count:1,lin:.15,exp:0,desc:'均衡的经典街机体验'},
- {name:'王牌',tag:'困难',hp:1.35,spd:1.12,fire:.82,count:1.25,lin:.22,exp:0,desc:'敌人更硬更快，弹幕明显变密'},
- {name:'噩梦',tag:'指数',hp:1.5,spd:1.2,fire:.7,count:1.4,lin:0,exp:1.16,desc:'★ 数量与强度随波次指数级暴涨'}
+ {name:'新兵',tag:'轻松',hp:.8,spd:.92,fire:1.08,count:.95,lin:.13,exp:0,desc:'敌人较弱、弹幕适中，先熟悉手感'},
+ {name:'精英',tag:'标准',hp:1.18,spd:1.1,fire:.86,count:1.2,lin:.19,exp:0,desc:'高压街机体验：敌群更密、弹幕更快'},
+ {name:'王牌',tag:'困难',hp:1.55,spd:1.22,fire:.7,count:1.45,lin:.27,exp:0,desc:'敌人更硬更快，弹幕明显变密'},
+ {name:'噩梦',tag:'指数',hp:1.8,spd:1.35,fire:.6,count:1.6,lin:0,exp:1.18,desc:'★ 数量与强度随波次指数级暴涨'}
 ];
 /* 战机 */
 var SHIPS=[
@@ -127,8 +127,8 @@ var SHIPS=[
   stat:[5,2,2],desc:'开局即 3 星火力、单发更痛，但机身脆、机动略慢。'},
  {id:'phantom',name:'幻影幽灵',role:'机动型',col:'#a78bfa',hp:2,bombs:4,power:2,speed:440,fire:.7,dmg:.85,
   stat:[2,5,3],shield:1,desc:'极速走位 + 高射速 + 自带护盾，单发伤害偏低。'},
- {id:'carrier',name:'蜂巢母舰',role:'召唤型',col:'#34d399',hp:4,bombs:2,power:1,speed:300,fire:1,dmg:1,
-  stat:[3,2,5],summon:1,wingmen:2,energy:3,desc:'专属：按 C 消耗能量召唤友机并肩作战，最多 5 架。'}
+ {id:'carrier',name:'蜂巢母舰',role:'机甲进化型',col:'#34d399',hp:5,bombs:3,power:2,speed:310,fire:1,dmg:1,
+  stat:[4,3,5],summon:1,wingmen:2,energy:4,desc:'按 C 召唤自律僚机（最多 2 架）；击落累积机甲进化，机体与僚机同步变形强化。'}
 ];
 /* 敌人：poly 为归一化顶点(乘 r)，fire 为开火间隔秒(0=不开火)。数据驱动，新增单位只加一行 */
 var ET={
@@ -150,16 +150,36 @@ var ET={
 };
 var NORMAL_KEYS=['scout','fighter','inter','turret','bomber','weaver','sniper','bulwark','splitter','kamikaze','healer'];
 var ELITE_KEYS=['elite_raider','elite_fortress','elite_wraith'];
-/* 多 BOSS：每 5 波轮换一位，轮完一圈后整体再强化 */
+/* ======================= BOSS 战配置 =======================
+   每 5 波轮换一位，轮完一圈(rank+1)后整体强化。
+   每位 BOSS 均有：独立外形绘制(drawBossArt[id])、专属弹幕(pattern)、
+   三阶段(phaseNames)、弱点(weak: 局部 x,y,r / weakMul 暴击倍率)、出场/击败演出与战后奖励。 */
 var BOSSES=[
- {name:'雷霆旗舰',  col:'#f43f5e',core:'#22d3ee',hp:900, r:46,pattern:0,poly:[[0,1],[1,.2],[.8,-.55],[.32,-.38],[0,-.8],[-.32,-.38],[-.8,-.55],[-1,.2]]},
- {name:'熔岩巨蝎',  col:'#fb923c',core:'#fbbf24',hp:1250,r:50,pattern:1,poly:[[0,1],[.9,.35],[1,-.3],[.45,-.2],[.5,-.85],[-.5,-.85],[-.45,-.2],[-1,-.3],[-.9,.35]]},
- {name:'深渊之眼',  col:'#a78bfa',core:'#f472b6',hp:1500,r:44,pattern:2,poly:[[0,1],[.95,.1],[.55,-.75],[0,-1],[-.55,-.75],[-.95,.1]]},
- {name:'虚空吞噬者',col:'#34d399',core:'#f43f5e',hp:1850,r:54,pattern:3,poly:[[0,1],[1,.15],[1.05,-.5],[.4,-.3],[0,-1],[-.4,-.3],[-1.05,-.5],[-1,.15]]}
+ {id:'flagship',name:'雷霆旗舰',title:'THUNDER DREADNOUGHT',col:'#f43f5e',core:'#22d3ee',
+  hp:1500,r:48,pattern:0,weak:[[0,2,17]],weakName:'中央反应核心',weakMul:2.0,
+  phaseNames:['装甲展开','过载轰击','核心暴露'],
+  desc:'扇形瞄准炮 + 环形弹幕，末阶段释放追踪弹与护航机',
+  poly:[[0,1],[1,.2],[.8,-.55],[.32,-.38],[0,-.8],[-.32,-.38],[-.8,-.55],[-1,.2]]},
+ {id:'scorpion',name:'熔岩巨蝎',title:'MAGMA SCORPION',col:'#fb923c',core:'#fbbf24',
+  hp:1950,r:52,pattern:1,weak:[[0,-14,16],[-52,26,12],[52,26,12]],weakName:'头核 / 双螯',weakMul:1.7,
+  phaseNames:['潜行钳击','熔岩喷发','狂暴尾刺'],
+  desc:'高速垂直射线 + 熔岩扇爆，末阶段尾刺连射与落岩',
+  poly:[[0,1],[.9,.35],[1,-.3],[.45,-.2],[.5,-.85],[-.5,-.85],[-.45,-.2],[-1,-.3],[-.9,.35]]},
+ {id:'eye',name:'深渊之眼',title:'ABYSSAL EYE',col:'#a78bfa',core:'#f472b6',
+  hp:2300,r:46,pattern:2,weak:[[0,0,20]],weakName:'瞳孔',weakMul:2.1,
+  phaseNames:['凝视','漩涡','深渊狂乱'],
+  desc:'螺旋弹幕 + 追踪魔眼，末阶段双向漩涡与十字激光',
+  poly:[[0,1],[.95,.1],[.55,-.75],[0,-1],[-.55,-.75],[-.95,.1]]},
+ {id:'devourer',name:'虚空吞噬者',title:'VOID DEVOURER',col:'#34d399',core:'#f43f5e',
+  hp:2800,r:56,pattern:3,weak:[[0,-6,18]],weakName:'虚空奇点',weakMul:1.9,
+  phaseNames:['引力场','撕裂射线','事件视界'],
+  desc:'逆向旋转弹环 + 引力牵引，末阶段全屏撕裂与精英召唤',
+  poly:[[0,1],[1,.15],[1.05,-.5],[.4,-.3],[0,-1],[-.4,-.3],[-1.05,-.5],[-1,.15]]}
 ];
 var ITEM={P:{col:'#fbbf24',label:'P',name:'火力升级'},S:{col:'#38bdf8',label:'S',name:'护盾'},
  H:{col:'#f43f5e',label:'♥',name:'生命'},B:{col:'#a78bfa',label:'B',name:'炸弹'}};
-var ALLY_OFF=[[-46,26],[46,26],[-80,48],[80,48],[0,60]];
+var MAX_ALLIES=2;          /* 同时存在的自律僚机上限 */
+var EVO_NEED=[14,34,62];   /* 机甲进化各阶段所需击落数 */
 
 var G=null,uid=0,soundOn=true,audio=null,last=0,started=false,paused=false;
 var keys={},mouseX=null,mouseY=null,bestScore=0,selDiff=1,selShip=0;
@@ -183,18 +203,21 @@ function rnd(a,b){return a+Math.random()*(b-a);}
 function dist(ax,ay,bx,by){var dx=ax-bx,dy=ay-by;return Math.sqrt(dx*dx+dy*dy);}
 
 /* ======================= 初始化与菜单 ======================= */
+/* 自律僚机：独立坐标/速度/目标点，不再依附母舰编队 */
 function makeAlly(slot){
- var p=G.player,o=ALLY_OFF[slot%ALLY_OFF.length];
- return {x:p.x+o[0],y:p.y+o[1],fireCd:rnd(0,.4),hp:2,t:rnd(0,6)};
+ var p=G.player,side=slot%2?1:-1;
+ return {x:clamp(p.x+side*70,30,W-30),y:clamp(p.y-70-rnd(0,40),90,H-80),
+  vx:0,vy:0,tx:0,ty:0,roamT:0,fireCd:rnd(0,.4),hp:3+p.evo,maxHp:3+p.evo,
+  t:rnd(0,6),evo:p.evo||0,hit:0,tilt:0,dodgeCd:0};
 }
 function init(){
  var sh=SHIPS[selShip];
  G={t:0,score:0,wave:1,kills:0,over:false,energyAcc:0,lastBossWave:0,
   player:{x:W/2,y:H-110,r:13,hp:sh.hp,maxHp:sh.hp,power:sh.power,shield:sh.shield||0,bombs:sh.bombs,
-   fireCd:0,inv:0,tilt:0,col:sh.col,dmg:sh.dmg,fire:sh.fire,speed:sh.speed,
-   canSummon:!!sh.summon,energy:sh.energy||0,shape:sh.id},
+   fireCd:0,inv:0,tilt:0,col:sh.col,dmg:sh.dmg,fire:sh.fire,speed:sh.speed,hitFx:0,smokeCd:0,
+   canSummon:!!sh.summon,energy:sh.energy||0,shape:sh.id,evo:0,evoCharge:0},
   bullets:[],enemies:[],ebullets:[],items:[],parts:[],rings:[],texts:[],stars:[],allies:[],
-  spawnQueue:[],spawnT:1.2,waveT:3.2,boss:null,shake:0,flash:0,bombFx:0,combo:0,comboT:0};
+  spawnQueue:[],spawnT:1.2,waveT:3.2,boss:null,bossRank:0,bossWarn:0,shake:0,flash:0,bombFx:0,combo:0,comboT:0};
  for(var i=0;i<90;i++)G.stars.push({x:Math.random()*W,y:Math.random()*H,z:rnd(.3,1.4),s:rnd(.5,2)});
  var n=sh.wingmen||0;
  for(var a=0;a<n;a++)G.allies.push(makeAlly(a));
@@ -217,9 +240,10 @@ function menuCard(){
   +'<div class="sect">难度 · <span>'+d.name+' / '+d.tag+(d.exp?' · 指数增长':'')+'</span></div><div class="opt-grid">'+dh+'</div>'
   +'<div class="sect">战机 · <span>'+sh.name+' · '+sh.role+'</span></div><div class="ships">'+shh+'</div>'
   +'<div class="howto"><b>移动</b>：<b>WASD</b>/方向键 / <b>鼠标</b> / 触摸，自动开火。<br>'
-  +'<b>炸弹</b>：<b>X</b> 清屏并重伤全场。<b>召唤</b>：<b>C</b>（仅蜂巢母舰，消耗能量，击落敌机可回能）。<br>'
-  +'<b>道具</b>：<b>P</b> 升火力 · <b>S</b> 护盾 · <b>♥</b> 加命 · <b>B</b> 加炸弹。<br>'
-  +'<b>强敌</b>：精英怪带光环与血条、必掉道具；每 5 波轮换一位 BOSS。</div>'
+  +'<b>炸弹</b>：<b>X</b> 清屏并重伤全场。<b>召唤</b>：<b>C</b>（仅蜂巢母舰，最多 2 架自律僚机；击落敌机回能并累积机甲进化）。<br>'
+  +'<b>机甲进化</b>：蜂巢母舰击落累积可进化至 LV3，机体换新形态、火力提升，僚机同步进化并自主索敌、躲避弹幕。<br>'
+  +'<b>道具</b>：<b>P</b> 升火力（稀有）· <b>S</b> 护盾 · <b>♥</b> 加命 · <b>B</b> 加炸弹。<br>'
+  +'<b>BOSS 战</b>：每 5 波降临一位强敌，三段阶段变化、发光弱点暴击、机体碰撞伤害、击破演出与道具雨奖励。</div>'
   +'<button class="btn pri" data-act="start">开始战斗 →</button>');
 }
 function overCard(){
@@ -234,8 +258,8 @@ function overCard(){
 /* ======================= 波次与生成 ======================= */
 function waveScale(w){var d=DIFF[selDiff];return d.exp?Math.min(14,Math.pow(d.exp,w-1)):1+(w-1)*d.lin;}
 function waveCount(w){var d=DIFF[selDiff];
- if(d.exp)return Math.min(52,Math.round((6+6*(Math.pow(1.13,w-1)-1))*d.count));
- return Math.min(26,Math.round((6+Math.min(16,w*2))*d.count));}
+ if(d.exp)return Math.min(58,Math.round((7+7*(Math.pow(1.15,w-1)-1))*d.count));
+ return Math.min(32,Math.round((8+Math.min(20,w*2.4))*d.count));}
 function planWave(n){
  var d=DIFF[selDiff],q=[],count=waveCount(n),hpMul=d.hp*Math.min(16,waveScale(n)),spd=d.spd,t=0;
  for(var i=0;i<count;i++){
@@ -246,7 +270,7 @@ function planWave(n){
   q.push({t:t,type:type,x:rnd(46,W-46),vx:rnd(-40,40),hpMul:hpMul,spd:spd});
   t+=rnd(.5,.95)/(d.exp?Math.min(2.2,1+(n-1)*.05):1);
  }
- var ec=(n%3===0?1:0)+(n>=6&&Math.random()<.45?1:0)+(n>=12?1:0);
+ var ec=(n%3===0?1:0)+(n>=5?1:0)+(n>=9&&Math.random()<.5?1:0)+(n>=14?1:0);
  for(var j=0;j<ec;j++){
   q.push({t:t*.55+j*1.6,type:ELITE_KEYS[Math.floor(Math.random()*ELITE_KEYS.length)],
    x:rnd(90,W-90),vx:0,hpMul:hpMul*.8,spd:spd,elite:1});
@@ -261,13 +285,18 @@ function addEnemy(type,x,y,vx,vy,hpMul,spd){
  G.enemies.push(o);return o;
 }
 function spawnBoss(){
- var n=Math.floor(G.wave/5)-1,idx=((n%BOSSES.length)+BOSSES.length)%BOSSES.length,round=Math.floor(n/BOSSES.length);
+ var n=Math.floor(G.wave/5)-1,idx=((n%BOSSES.length)+BOSSES.length)%BOSSES.length,rank=Math.floor(n/BOSSES.length);
  var cfg=BOSSES[idx],d=DIFF[selDiff];
- var hp=Math.round((cfg.hp+G.wave*170)*d.hp*(1+round*.6));
- G.boss={x:W/2,y:-100,targetY:135,r:cfg.r,hp:hp,max:hp,t:0,fire:2.2,phase:1,flash:0,
-  name:cfg.name,col:cfg.col,core:cfg.core,poly:cfg.poly,pattern:cfg.pattern};
- G.texts.push({x:W/2,y:H/2,text:'WARNING · '+cfg.name,col:cfg.col,t:0,max:2,big:true});
- beep(200,80,.5,'sawtooth',.05);
+ /* 难度递进：基础血量 + 波次成长 + 轮换圈数强化，弹速/弹量/开火频率同步提升 */
+ var hp=Math.round((cfg.hp+G.wave*160)*d.hp*(1+rank*.55));
+ G.bossRank=rank;G.bossWarn=2.4;
+ G.boss={id:cfg.id,name:cfg.name,title:cfg.title,col:cfg.col,core:cfg.core,poly:cfg.poly,pattern:cfg.pattern,
+  weak:cfg.weak,weakName:cfg.weakName,weakMul:cfg.weakMul,phaseNames:cfg.phaseNames,
+  x:W/2,y:-115,targetY:128,r:cfg.r,hp:hp,max:hp,t:0,fire:2.4,phase:1,flash:0,
+  state:'enter',enterT:0,dieT:0,expCd:0,trans:0,weakCd:0,rank:rank};
+ G.texts.push({x:W/2,y:H/2,text:'WARNING · '+cfg.name,col:cfg.col,t:0,max:2.2,big:true});
+ G.texts.push({x:W/2,y:H/2+34,text:cfg.title+' · '+cfg.desc,col:'#8fa3d0',t:0,max:3});
+ beep(240,80,.5,'sawtooth',.05);
 }
 
 /* ======================= 开火 ======================= */
@@ -282,22 +311,103 @@ function playerFire(){
  beep(760,420,.05,'square',.012);
 }
 function missile(x){G.bullets.push({x:x,y:G.player.y-6,vx:rnd(-30,30),vy:-300,dmg:26,col:'#fbbf24',r:4,miss:true,t:0});}
-function fireAlly(a){
+function nearestDroneTarget(a){
  var tgt=null,bd=1e9;
- for(var i=0;i<G.enemies.length;i++){var e=G.enemies[i];if(e.dead)continue;var d=dist(a.x,a.y,e.x,e.y);if(d<bd){bd=d;tgt=e;}}
- if(!tgt&&G.boss)tgt=G.boss;
- var ang=tgt?Math.atan2(tgt.y-a.y,tgt.x-a.x):-Math.PI/2,sp=620;
- G.bullets.push({x:a.x,y:a.y-8,vx:Math.cos(ang)*sp,vy:Math.sin(ang)*sp,dmg:9,col:'#6ee7b7',r:3,miss:false});
+ for(var i=0;i<G.enemies.length;i++){var e=G.enemies[i];if(e.dead||e.y<0)continue;
+  var d=dist(a.x,a.y,e.x,e.y);if(d<bd){bd=d;tgt=e;}}
+ if(!tgt&&G.boss&&G.boss.state==='fight')tgt=G.boss;
+ return tgt;
+}
+/* 僚机自主开火：随进化增加散射弹与追踪弹 */
+function fireAlly(a){
+ var tgt=nearestDroneTarget(a);
+ var ang=tgt?Math.atan2(tgt.y-a.y,tgt.x-a.x):-Math.PI/2,sp=640,ev=a.evo||0;
+ function shot(off,spd,dmg,col,r){G.bullets.push({x:a.x,y:a.y-8,vx:Math.cos(ang+off)*spd,vy:Math.sin(ang+off)*spd,
+  dmg:dmg,col:col||'#6ee7b7',r:r||3,miss:false});}
+ shot(0,sp,10+ev*3);
+ if(ev>=1){shot(-.14,sp*.95,9+ev*2);shot(.14,sp*.95,9+ev*2);}
+ if(ev>=2){shot(-.3,sp*.9,8+ev*2,'#a7f3d0');shot(.3,sp*.9,8+ev*2,'#a7f3d0');}
+ if(ev>=3)G.bullets.push({x:a.x,y:a.y-6,vx:Math.cos(ang)*300,vy:Math.sin(ang)*300,dmg:26,col:'#fbbf24',r:4,miss:true,t:0});
+}
+/* 僚机自主行为：自由游走 + 索敌 + 躲避敌弹/敌机 + 自主攻击 */
+function updAllies(dt){
+ var p=G.player;
+ for(var i=0;i<G.allies.length;i++){
+  var a=G.allies[i];a.t+=dt;if(a.hit>0)a.hit-=dt;if(a.dodgeCd>0)a.dodgeCd-=dt;
+  /* 1) 自主选点：优先向最近敌机前方机动，否则自由巡逻，不跟随母舰 */
+  a.roamT-=dt;
+  if(a.roamT<=0||dist(a.x,a.y,a.tx,a.ty)<26){
+   a.roamT=rnd(1.4,2.6);
+   var tgt=nearestDroneTarget(a);
+   if(tgt&&Math.random()<.65){a.tx=clamp(tgt.x+rnd(-90,90),28,W-28);a.ty=clamp(tgt.y+rnd(70,170),110,H*.72);}
+   else{a.tx=rnd(40,W-40);a.ty=rnd(120,H*.72);}
+  }
+  var sp=190+a.evo*35;
+  var ax=a.tx-a.x,ay=a.ty-a.y,al=Math.hypot(ax,ay)||1;
+  var dvx=ax/al*sp,dvy=ay/al*sp;
+  /* 2) 威胁斥力：附近敌弹、BOSS 机体、敌机本体 */
+  var rx=0,ry=0,danger=false;
+  for(var b=0;b<G.ebullets.length;b++){
+   var eb=G.ebullets[b];if(eb.dead)continue;
+   var dx=a.x-eb.x,dy=a.y-eb.y,d2=dx*dx+dy*dy;
+   if(d2<4900&&d2>1){var d=Math.sqrt(d2),w=(70-d)/70;
+    rx+=dx/d*w*w;ry+=dy/d*w*w;if(d<42)danger=true;}
+  }
+  if(G.boss&&G.boss.state==='fight'){
+   var bd=dist(a.x,a.y,G.boss.x,G.boss.y);
+   if(bd<G.boss.r+70){rx+=(a.x-G.boss.x)/(bd||1)*1.5;ry+=(a.y-G.boss.y)/(bd||1)*1.5;}
+  }
+  for(var q=0;q<G.enemies.length;q++){
+   var en=G.enemies[q];if(en.dead)continue;
+   var dd=dist(a.x,a.y,en.x,en.y);
+   if(dd<en.r+45){rx+=(a.x-en.x)/(dd||1)*1.2;ry+=(a.y-en.y)/(dd||1)*1.2;}
+  }
+  var rl=Math.hypot(rx,ry);
+  if(rl>.05){
+   dvx+=rx/rl*sp*2.3;dvy+=ry/rl*sp*2.3;
+   if(danger&&a.dodgeCd<=0){a.dodgeCd=.55;
+    G.rings.push({x:a.x,y:a.y,r0:4,r1:26,t:0,max:.3,col:'#6ee7b7'});}
+  }
+  /* 3) 速度平滑与边界 */
+  a.vx+=(dvx-a.vx)*Math.min(1,dt*4.5);a.vy+=(dvy-a.vy)*Math.min(1,dt*4.5);
+  a.x=clamp(a.x+a.vx*dt,20,W-20);a.y=clamp(a.y+a.vy*dt,80,H-60);
+  a.tilt+=((a.vx/sp)*.3-a.tilt)*Math.min(1,dt*6);
+  /* 4) 自主攻击 */
+  a.fireCd-=dt;
+  if(a.fireCd<=0){a.fireCd=Math.max(.16,.42-a.evo*.06);fireAlly(a);}
+ }
+}
+/* 机甲进化：击落累积 → 变形、火力与僚机同步升级 */
+function addEvoCharge(n){
+ var p=G.player;
+ if(!p.canSummon||p.evo>=EVO_NEED.length)return;
+ p.evoCharge+=n;
+ if(p.evoCharge>=EVO_NEED[p.evo]){p.evoCharge=0;evolveMecha();}
+}
+function evolveMecha(){
+ var p=G.player;p.evo=Math.min(EVO_NEED.length,p.evo+1);
+ p.shape=p.evo>=2?'mecha':'carrier';
+ p.power=Math.min(5,p.power+1);p.dmg+=.1;
+ p.maxHp=Math.min(7,p.maxHp+1);p.hp=Math.min(p.maxHp,p.hp+1);
+ p.inv=Math.max(p.inv,1.2);p.energy=Math.min(5,p.energy+1);
+ for(var i=0;i<G.allies.length;i++){var a=G.allies[i];a.evo=p.evo;a.maxHp=3+p.evo;a.hp=a.maxHp;}
+ G.shake=12;G.flash=.5;
+ G.rings.push({x:p.x,y:p.y,r0:8,r1:170,t:0,max:.7,col:'#fbbf24'});
+ G.rings.push({x:p.x,y:p.y,r0:8,r1:110,t:0,max:.5,col:p.col});
+ explode(p.x,p.y,'#fbbf24',24);
+ G.texts.push({x:W/2,y:H/2,text:'机甲进化 · LV'+p.evo,col:'#fbbf24',t:0,max:2.2,big:true});
+ toast('机甲进化 LV'+p.evo+' · 机体/僚机同步强化');
+ beep(400,1400,.5,'sawtooth',.05);updateUI();
 }
 function summonAlly(){
  if(!started||paused||G.over)return;
  var p=G.player;
- if(!p.canSummon){toast('仅【蜂巢母舰】可召唤友机');return;}
- if(G.allies.length>=5){toast('友机已满编');return;}
+ if(!p.canSummon){toast('仅【蜂巢母舰】可召唤僚机');return;}
+ if(G.allies.length>=MAX_ALLIES){toast('僚机已满编 ('+MAX_ALLIES+'/'+MAX_ALLIES+')');return;}
  if(p.energy<=0){toast('召唤能量不足 · 击落敌机可恢复');return;}
- p.energy--;G.allies.push(makeAlly(G.allies.length));
- G.rings.push({x:p.x,y:p.y,r0:6,r1:70,t:0,max:.5,col:'#34d399'});
- beep(500,1000,.2,'sine',.035);toast('友机出击！('+G.allies.length+'/5)');updateUI();
+ p.energy--;var na=makeAlly(G.allies.length);G.allies.push(na);
+ G.rings.push({x:na.x,y:na.y,r0:6,r1:70,t:0,max:.5,col:'#34d399'});
+ beep(500,1000,.2,'sine',.035);toast('自律僚机出击！('+G.allies.length+'/'+MAX_ALLIES+')');updateUI();
 }
 function useBomb(){
  if(!started||paused||G.over)return;
@@ -328,37 +438,70 @@ function damageEnemy(e,dmg,silent){
   }
   if(e.elite){
    G.texts.push({x:e.x,y:e.y-24,text:'精英击破 · '+e.name,col:'#fbbf24',t:0,max:1.4});
-   dropItem(e.x,e.y,'P');dropItem(e.x+24,e.y,'B');
-   if(Math.random()<.5)dropItem(e.x-24,e.y,'H');
+   dropItem(e.x,e.y,Math.random()<.15?'P':(Math.random()<.5?'S':'H'));
+   dropItem(e.x+24,e.y,'B');
+   if(Math.random()<.3)dropItem(e.x-24,e.y,'H');
   }else maybeDrop(e.x,e.y);
-  if(G.player.canSummon){G.energyAcc++;if(G.energyAcc>=8){G.energyAcc=0;G.player.energy=Math.min(5,G.player.energy+1);}}
+  if(G.player.canSummon){
+   G.energyAcc++;if(G.energyAcc>=6){G.energyAcc=0;G.player.energy=Math.min(5,G.player.energy+1);}
+   addEvoCharge(1);
+  }
  }
+}
+/* 弱点判定：子弹沿发光核心的纵向通道命中即触发暴击 */
+function hitBoss(b,dmg,hx,hy){
+ var lx=hx-b.x,weak=false;
+ for(var i=0;i<b.weak.length;i++){var w=b.weak[i];
+  /* 外层命中框已保证子弹位于机体上，弱点按发光纵向通道(x 对齐)判定 */
+  if(Math.abs(lx-w[0])<w[2]+3){weak=true;break;}}
+ if(weak){
+  spark(hx,hy,b.core,5);
+  if(b.weakCd<=0){b.weakCd=.3;G.texts.push({x:hx,y:hy-10,text:'弱点暴击!',col:b.core,t:0,max:.7});
+   beep(1000,1500,.06,'square',.014);}
+ }
+ damageBoss(Math.round(dmg*(weak?b.weakMul:1)));
 }
 function damageBoss(dmg,silent){
- var b=G.boss;if(!b)return;
+ var b=G.boss;if(!b||b.state!=='fight')return;
  b.hp-=dmg;b.flash=.09;
- if(!silent&&Math.random()<.35)spark(b.x+rnd(-30,30),b.y+rnd(-20,20),b.col,3);
- if(b.hp<=0){
-  for(var i=0;i<6;i++)explode(b.x+rnd(-55,55),b.y+rnd(-45,45),i%2?'#fbbf24':b.col,30);
-  G.score+=3000+G.wave*400;G.kills++;G.shake=22;G.flash=.7;
-  G.boss=null;G.texts.push({x:W/2,y:H/2,text:'BOSS 击破！',col:'#fbbf24',t:0,max:2,big:true});
-  beep(120,40,.7,'sawtooth',.06);
-  dropItem(W/2,b.y,'B');dropItem(W/2-40,b.y+20,'P');dropItem(W/2+40,b.y+20,'H');
-  G.wave++;planWave(G.wave);G.waveT=3;updateUI();
- }
+ if(!silent&&Math.random()<.3)spark(b.x+rnd(-30,30),b.y+rnd(-20,20),b.col,3);
+ if(b.hp<=0)startBossDeath();
+}
+function startBossDeath(){
+ var b=G.boss;b.hp=0;b.state='dying';b.dieT=0;b.expCd=0;b.fire=99;
+ G.shake=18;G.flash=.45;
+ for(var i=0;i<G.ebullets.length;i++)G.ebullets[i].dead=true;
+ G.texts.push({x:W/2,y:H/2-40,text:'BOSS 击破！',col:'#fbbf24',t:0,max:2.4,big:true});
+ beep(160,50,.7,'sawtooth',.06);
+}
+function finishBoss(){
+ var b=G.boss;
+ for(var i=0;i<8;i++)explode(b.x+rnd(-70,70),b.y+rnd(-55,55),i%2?'#fff':b.col,34);
+ G.shake=26;G.flash=.9;
+ var bonus=3000+G.wave*400+G.bossRank*1500;
+ G.score+=bonus;G.kills++;G.combo+=5;G.comboT=2.4;
+ G.texts.push({x:W/2,y:H/2+8,text:'+'+bonus+' 击破奖励',col:'#a5f3fc',t:0,max:2.2,big:true});
+ /* 战后奖励：道具雨 */
+ var pool=['S','H','B','P','S','B'];
+ for(var j=0;j<pool.length;j++)dropItem(clamp(b.x+rnd(-95,95),30,W-30),b.y+rnd(-25,45),pool[j]);
+ G.boss=null;G.bossWarn=0;
+ G.wave++;planWave(G.wave);G.waveT=3.5;updateUI();
+ beep(120,40,.7,'sawtooth',.06);
 }
 function maybeDrop(x,y){
- if(Math.random()>.19)return;
+ /* 掉落率整体收紧，火力(P)为最稀有道具 */
+ if(Math.random()>.075)return;
  var r=Math.random(),type;
- if(r<.42)type='P';else if(r<.66)type='S';else if(r<.85)type='H';else type='B';
+ if(r<.1)type='P';else if(r<.4)type='S';else if(r<.7)type='H';else type='B';
  dropItem(x,y,type);
 }
 function dropItem(x,y,type){G.items.push({x:x,y:y,vy:95,type:type,t:rnd(0,6)});}
 function hurtPlayer(){
  var p=G.player;
  if(p.inv>0)return;
- if(p.shield>0){p.shield--;p.inv=1.1;G.flash=.35;G.texts.push({x:p.x,y:p.y-30,text:'护盾!',col:'#38bdf8',t:0,max:.9});beep(500,200,.18,'sine',.03);return;}
- p.hp--;p.inv=1.6;G.shake=14;G.flash=.5;explode(p.x,p.y,p.col,18);
+ if(p.shield>0){p.shield--;p.inv=1.1;p.hitFx=.35;G.flash=.35;G.texts.push({x:p.x,y:p.y-30,text:'护盾!',col:'#38bdf8',t:0,max:.9});
+  G.rings.push({x:p.x,y:p.y,r0:16,r1:56,t:0,max:.4,col:'#38bdf8'});beep(500,200,.18,'sine',.03);return;}
+ p.hp--;p.inv=1.6;p.hitFx=.5;G.shake=14;G.flash=.5;explodeShip(p.x,p.y,p.col);
  beep(220,60,.3,'sawtooth',.05);
  if(p.hp<=0){p.hp=0;G.over=true;started=false;overCard();}
  updateUI();
@@ -367,6 +510,16 @@ function spark(x,y,col,n){for(var i=0;i<n;i++){var a=rnd(0,PI2),s=rnd(60,220);G.
 function explode(x,y,col,r){
  G.rings.push({x:x,y:y,r0:4,r1:r*2.1,t:0,max:.42,col:col});
  for(var i=0;i<16;i++){var a=rnd(0,PI2),s=rnd(80,320);G.parts.push({x:x,y:y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:rnd(.3,.75),max:.75,col:i%3?col:'#fff',r:rnd(1.5,4)});}
+}
+/* 玩家战机专属爆炸：双层冲击环 + 机身碎片 + 火花 + 烟尘 */
+function explodeShip(x,y,col){
+ G.rings.push({x:x,y:y,r0:4,r1:74,t:0,max:.5,col:col});
+ G.rings.push({x:x,y:y,r0:4,r1:46,t:0,max:.32,col:'#fff'});
+ for(var i=0;i<24;i++){var a=rnd(0,PI2),s=rnd(90,360);
+  G.parts.push({x:x,y:y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:rnd(.4,.9),max:.9,
+   col:i%3?'#fff':col,r:rnd(1.5,4),sq:i%4===0,rot:rnd(0,PI2),spin:rnd(-9,9)});}
+ for(var j=0;j<8;j++){var a2=rnd(0,PI2),s2=rnd(30,150);
+  G.parts.push({x:x,y:y,vx:Math.cos(a2)*s2,vy:Math.sin(a2)*s2,life:rnd(.5,1),max:1,col:'#64748b',r:rnd(2,5)});}
 }
 
 /* ======================= 更新 ======================= */
@@ -377,6 +530,7 @@ function update(dt){
  if(G.flash>0)G.flash-=dt*2.4;
  if(G.bombFx>0)G.bombFx-=dt*1.6;
  if(G.comboT>0){G.comboT-=dt;if(G.comboT<=0)G.combo=0;}
+ if(G.bossWarn>0)G.bossWarn-=dt;
  for(var s=0;s<G.stars.length;s++){var st=G.stars[s];st.y+=st.z*95*dt;if(st.y>H){st.y=-4;st.x=Math.random()*W;}}
  // 玩家移动
  var mx=0,my=0;
@@ -386,14 +540,14 @@ function update(dt){
  p.x=clamp(p.x,18,W-18);p.y=clamp(p.y,90,H-36);
  p.tilt+=(clamp(mx,-1,1)*.28-p.tilt)*Math.min(1,dt*8);
  if(p.inv>0)p.inv-=dt;
+ if(p.hitFx>0)p.hitFx-=dt;
+ p.smokeCd-=dt;
+ if(p.hp===1&&p.smokeCd<=0){p.smokeCd=.12;
+  G.parts.push({x:p.x+rnd(-5,5),y:p.y+10,vx:rnd(-12,12),vy:rnd(25,55),life:rnd(.35,.6),max:.6,col:'#64748b',r:rnd(2,4)});}
  p.fireCd-=dt;
  if(p.fireCd<=0){playerFire();p.fireCd=Math.max(.075,(.19-p.power*.022)*p.fire);}
- // 友机
- for(var ai=0;ai<G.allies.length;ai++){
-  var a=G.allies[ai],o=ALLY_OFF[ai%ALLY_OFF.length];a.t+=dt;
-  a.x+=(p.x+o[0]-a.x)*Math.min(1,dt*7);a.y+=(p.y+o[1]-a.y)*Math.min(1,dt*7);
-  a.fireCd-=dt;if(a.fireCd<=0){a.fireCd=.34;fireAlly(a);}
- }
+ // 自律僚机（自由游走 / 躲避 / 自主攻击）
+ updAllies(dt);
  // 波次
  if(!G.boss){
   G.waveT-=dt;
@@ -429,12 +583,19 @@ function update(dt){
   var et=ET[e.type];
   if(et.fire>0&&e.y>40&&e.y<H-120){
    e.fire-=dt;
-   if(e.fire<=0){e.fire=et.fire*DIFF[selDiff].fire*Math.max(.55,1-(G.wave-1)*.012)*rnd(.8,1.25);enemyFire(e);}
+   if(e.fire<=0){e.fire=et.fire*DIFF[selDiff].fire*Math.max(.42,1-(G.wave-1)*.016)*rnd(.8,1.25);enemyFire(e);}
   }
   if(e.y>H+40)e.dead=true;
   if(p.inv<=0&&dist(e.x,e.y,p.x,p.y)<e.r+p.r-3){hurtPlayer();damageEnemy(e,999,true);}
  }
  G.enemies=G.enemies.filter(function(e2){return !e2.dead;});
+ // BOSS 机体碰撞伤害
+ if(G.boss&&G.boss.state==='fight'&&G.boss.trans<=0){
+  var bz=G.boss;
+  if(p.inv<=0&&dist(bz.x,bz.y,p.x,p.y)<bz.r*.82+p.r){
+   hurtPlayer();p.y=clamp(p.y+18,90,H-36);
+   G.rings.push({x:p.x,y:p.y,r0:6,r1:50,t:0,max:.35,col:'#f43f5e'});}
+ }
  // 敌弹
  for(var b=0;b<G.ebullets.length;b++){
   var eb=G.ebullets[b];if(eb.dead)continue;
@@ -444,8 +605,9 @@ function update(dt){
   if(!eb.dead&&p.inv<=0&&dist(eb.x,eb.y,p.x,p.y)<eb.r+p.r-4){eb.dead=true;hurtPlayer();continue;}
   if(!eb.dead)for(var al=0;al<G.allies.length;al++){
    var ay=G.allies[al];
-   if(dist(eb.x,eb.y,ay.x,ay.y)<eb.r+10){eb.dead=true;ay.hp--;spark(ay.x,ay.y,'#6ee7b7',5);
-    if(ay.hp<=0){explode(ay.x,ay.y,'#34d399',12);G.allies.splice(al,1);toast('友机被击落');}break;}
+   if(ay.hit>0)continue;
+   if(dist(eb.x,eb.y,ay.x,ay.y)<eb.r+10){eb.dead=true;ay.hp--;ay.hit=.6;spark(ay.x,ay.y,'#6ee7b7',5);
+    if(ay.hp<=0){explode(ay.x,ay.y,'#34d399',12);G.allies.splice(al,1);toast('僚机被击落 · 可按 C 补位');}break;}
   }
  }
  G.ebullets=G.ebullets.filter(function(o3){return !o3.dead;});
@@ -464,7 +626,9 @@ function update(dt){
    var en2=G.enemies[q2];if(en2.dead)continue;
    if(dist(bu.x,bu.y,en2.x,en2.y)<bu.r+en2.r){damageEnemy(en2,bu.dmg);bu.dead=true;break;}
   }
-  if(!bu.dead&&G.boss&&dist(bu.x,bu.y,G.boss.x,G.boss.y)<bu.r+G.boss.r){damageBoss(bu.dmg);bu.dead=true;}
+  if(!bu.dead&&G.boss&&G.boss.state==='fight'&&G.boss.trans<=0
+   &&Math.abs(bu.x-G.boss.x)<bu.r+G.boss.r*1.02&&Math.abs(bu.y-G.boss.y)<bu.r+G.boss.r*.95){
+   hitBoss(G.boss,bu.dmg,bu.x,bu.y);bu.dead=true;}
  }
  G.bullets=G.bullets.filter(function(o4){return !o4.dead;});
  // 道具
@@ -475,7 +639,7 @@ function update(dt){
  }
  G.items=G.items.filter(function(o5){return !o5.dead;});
  // 粒子/环/文字
- for(var n2=G.parts.length-1;n2>=0;n2--){var pa=G.parts[n2];pa.life-=dt;pa.x+=pa.vx*dt;pa.y+=pa.vy*dt;pa.vx*=.97;pa.vy*=.97;if(pa.life<=0)G.parts.splice(n2,1);}
+ for(var n2=G.parts.length-1;n2>=0;n2--){var pa=G.parts[n2];pa.life-=dt;pa.x+=pa.vx*dt;pa.y+=pa.vy*dt;pa.vx*=.97;pa.vy*=.97;if(pa.spin)pa.rot+=pa.spin*dt;if(pa.life<=0)G.parts.splice(n2,1);}
  for(var r=G.rings.length-1;r>=0;r--){G.rings[r].t+=dt;if(G.rings[r].t>=G.rings[r].max)G.rings.splice(r,1);}
  for(var tx=G.texts.length-1;tx>=0;tx--){G.texts[tx].t+=dt;if(G.texts[tx].t>=G.texts[tx].max)G.texts.splice(tx,1);}
  updateUI();
@@ -489,7 +653,7 @@ function applyItem(type){
  updateUI();
 }
 function enemyFire(e){
- var p=G.player,ang=Math.atan2(p.y-e.y,p.x-e.x),sp=230,c=ET[e.type].col;
+ var p=G.player,ang=Math.atan2(p.y-e.y,p.x-e.x),sp=235*(1+Math.min(.5,(G.wave-1)*.025)),c=ET[e.type].col;
  function eb(x,y,vx,vy,r,col,homing){G.ebullets.push({x:x,y:y,vx:vx,vy:vy,r:r||4,col:col||c,t:0,homing:homing||0});}
  if(e.type==='scout'){eb(e.x,e.y,Math.cos(ang)*sp,Math.sin(ang)*sp,4,'#fb7185');}
  else if(e.type==='fighter'){for(var i=-1;i<=1;i++){var a=ang+i*.22;eb(e.x,e.y,Math.cos(a)*sp,Math.sin(a)*sp,4);}}
@@ -507,52 +671,153 @@ function enemyFire(e){
  else if(e.type==='elite_wraith'){for(var z=0;z<3;z++){var a11=ang+z*.4-.4;eb(e.x,e.y,Math.cos(a11)*210,Math.sin(a11)*210,5,c,1);}}
 }
 function updBoss(dt){
- var b=G.boss;b.t+=dt;b.flash-=dt;
- if(b.y<b.targetY)b.y=Math.min(b.targetY,b.y+70*dt);
- else b.x=W/2+Math.sin(b.t*(b.pattern===1?1.1:.7))*(b.pattern===1?150:110);
- var ratio=b.hp/b.max;b.phase=ratio>.6?1:ratio>.3?2:3;
+ var b=G.boss;b.t+=dt;if(b.flash>0)b.flash-=dt;
+ if(b.weakCd>0)b.weakCd-=dt;
+ /* 出场演出：无敌、不碰撞、不发射，缓慢下降并拖出粒子 */
+ if(b.state==='enter'){
+  b.enterT+=dt;b.y=Math.min(b.targetY,b.y+72*dt);
+  if(Math.random()<dt*20)spark(b.x+rnd(-b.r,b.r),b.y+b.r*.6,Math.random()<.5?b.core:'#eafffb',2);
+  if(b.y>=b.targetY-1){
+   b.state='fight';b.fire=1.1;G.shake=10;
+   G.rings.push({x:b.x,y:b.y,r0:10,r1:160,t:0,max:.6,col:b.col});
+   G.texts.push({x:W/2,y:H/2+46,text:'弱点 · '+b.weakName,col:b.core,t:0,max:2});
+   beep(90,300,.35,'sawtooth',.04);
+  }
+  return;
+ }
+ /* 击败演出：连锁爆炸、清屏、震屏，结束后结算奖励 */
+ if(b.state==='dying'){
+  b.dieT+=dt;b.y+=9*dt;b.expCd-=dt;
+  if(b.expCd<=0){b.expCd=.17;
+   explode(b.x+rnd(-b.r*.8,b.r*.8),b.y+rnd(-b.r*.7,b.r*.7),Math.random()<.5?'#fbbf24':b.col,rnd(18,34));
+   G.shake=Math.max(G.shake,12);beep(rnd(90,200),50,.14,'sawtooth',.03);}
+  if(b.dieT>1.9)finishBoss();
+  return;
+ }
+ /* 阶段变化：短暂无敌演出 + 部分清弹 + 提示 */
+ var ratio=b.hp/b.max,nph=ratio>.66?1:ratio>.33?2:3;
+ if(nph!==b.phase){
+  b.phase=nph;b.trans=1.1;b.fire=Math.max(b.fire,1.0);
+  G.shake=14;G.flash=.35;
+  G.rings.push({x:b.x,y:b.y,r0:8,r1:210,t:0,max:.7,col:b.core});
+  for(var i=0;i<G.ebullets.length;i++)if(Math.random()<.6)G.ebullets[i].dead=true;
+  G.texts.push({x:W/2,y:H/2-30,text:'PHASE '+b.phase+' · '+b.phaseNames[b.phase-1],col:b.core,t:0,max:1.8,big:true});
+  explode(b.x,b.y,b.core,26);beep(320,80,.4,'sawtooth',.05);
+ }
+ if(b.trans>0){b.trans-=dt;return;}
+ /* 各 BOSS 专属移动轨迹 */
+ if(b.pattern===1)b.x=W/2+Math.sin(b.t*.9)*135;
+ else if(b.pattern===2)b.x=W/2+Math.sin(b.t*.55)*95+Math.sin(b.t*1.3)*22;
+ else if(b.pattern===3)b.x=W/2+Math.sin(b.t*.48)*120;
+ else b.x=W/2+Math.sin(b.t*.7)*105;
+ b.y=b.targetY+Math.sin(b.t*1.6)*6;
  b.fire-=dt;
  if(b.fire<=0){
-  b.fire=(b.phase===1?1.5:b.phase===2?1.15:.85)*DIFF[selDiff].fire;
-  function eb(x,y,a,sp,r,col,homing){G.ebullets.push({x:x,y:y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,r:r||5,col:col||b.col,t:0,homing:homing||0});}
-  var ang=Math.atan2(G.player.y-b.y,G.player.x-b.x);
-  if(b.pattern===0){
-   if(b.phase===1){for(var i=-2;i<=2;i++)eb(b.x,b.y+20,ang+i*.18,250,5);}
-   else if(b.phase===2){for(var k=0;k<12;k++)eb(b.x,b.y,k/12*PI2+b.t*.3,190,5,'#c084fc');for(var m=-1;m<=1;m++)eb(b.x,b.y+20,ang+m*.25,270,5,'#fbbf24');}
-   else{for(var q=0;q<16;q++)eb(b.x,b.y,q/16*PI2+b.t*.6,210,5);if(Math.random()<.5)addEnemy('scout',b.x+rnd(-60,60),b.y+30,0,150,.7);}
-  }else if(b.pattern===1){
-   for(var l=-1;l<=1;l++)eb(b.x+l*30,b.y,Math.PI/2,430,4,'#fbbf24');
-   for(var c=0;c<6;c++)eb(b.x,b.y+20,ang+(c-2.5)*.12,300,5);
-   if(b.phase>=2)for(var w=0;w<10;w++)eb(b.x,b.y,w/10*PI2+b.t,175,5,'#fb923c');
-  }else if(b.pattern===2){
-   for(var s=0;s<b.phase*3+3;s++)eb(b.x,b.y+10,s/9*PI2+b.t*1.4,205,5,'#f472b6');
-   if(b.phase===3)for(var h=0;h<3;h++)eb(b.x,b.y,ang+h*.3-.3,240,5,'#a78bfa',1);
-  }else{
-   for(var v=0;v<14;v++)eb(b.x,b.y,v/14*PI2-b.t*.5,195,5,'#34d399');
-   for(var t2=-2;t2<=2;t2++)eb(b.x,b.y+20,ang+t2*.16,290,5,'#f43f5e');
-   if(Math.random()<.35)addEnemy(Math.random()<.25?ELITE_KEYS[0]:'inter',b.x+rnd(-70,70),b.y+30,0,140,.8);
-  }
-  beep(140,70,.08,'square',.015);
+  b.fire=(b.phase===1?1.55:b.phase===2?1.18:.9)*DIFF[selDiff].fire*Math.max(.6,1-b.rank*.09);
+  bossFire(b,1+b.rank*.07);
  }
+}
+/* BOSS 弹幕：4 套独立 pattern，每套按阶段与轮换圈数(rank)递进 */
+function bossFire(b,ss){
+ var p=G.player,ang=Math.atan2(p.y-b.y,p.x-b.x),ex=Math.min(4,b.rank);
+ function eb(x,y,a,sp,r,col,homing){G.ebullets.push({x:x,y:y,vx:Math.cos(a)*sp*ss,vy:Math.sin(a)*sp*ss,r:r||5,col:col||b.col,t:0,homing:homing||0});}
+ if(b.pattern===0){ /* 雷霆旗舰：瞄准扇形 → 环形炮幕 → 核心暴露 */
+  if(b.phase===1){for(var i=-2;i<=2;i++)eb(b.x,b.y+18,ang+i*.16,255,5);}
+  else if(b.phase===2){
+   var n1=12+ex;for(var k=0;k<n1;k++)eb(b.x,b.y,k/n1*PI2+b.t*.35,195,5,'#c084fc');
+   for(var m=-1;m<=1;m++)eb(b.x,b.y+18,ang+m*.24,285,5,'#fbbf24');
+   eb(b.x-34,b.y+10,Math.PI/2,430,4,'#eafffb');eb(b.x+34,b.y+10,Math.PI/2,430,4,'#eafffb');
+  }else{
+   var n2=16+ex*2;for(var q=0;q<n2;q++)eb(b.x,b.y,q/n2*PI2+b.t*.6,215,5);
+   for(var h=0;h<2;h++)eb(b.x,b.y,ang+rnd(-.5,.5),250,5,b.core,1);
+   if(Math.random()<.55)addEnemy('scout',b.x+rnd(-70,70),b.y+30,0,150,.7);
+  }
+ }else if(b.pattern===1){ /* 熔岩巨蝎：垂直射线 + 熔岩扇爆 + 尾刺 */
+  for(var l=-1;l<=1;l++)eb(b.x+l*28,b.y,Math.PI/2,440,4,'#fbbf24');
+  for(var c=0;c<6;c++)eb(b.x,b.y+20,ang+(c-2.5)*.12,300,5);
+  if(b.phase>=2){var n3=10+ex;for(var w=0;w<n3;w++)eb(b.x,b.y,w/n3*PI2+b.t,180,5,'#fb923c');}
+  if(b.phase===3){for(var t1=0;t1<3;t1++)eb(b.x+rnd(-40,40),b.y-20,Math.PI/2+rnd(-.3,.3),360,5,b.core);
+   if(Math.random()<.4)addEnemy('kamikaze',rnd(40,W-40),-30,0,190,.8);}
+ }else if(b.pattern===2){ /* 深渊之眼：螺旋 → 双向漩涡 → 十字激光 */
+  var arms=3+b.phase*2+ex,n4=9;
+  for(var s=0;s<arms;s++)eb(b.x,b.y+8,s/arms*PI2+b.t*1.5,205,5,'#f472b6');
+  if(b.phase>=2){for(var s2=0;s2<arms;s2++)eb(b.x,b.y+8,-s2/arms*PI2-b.t*1.5,175,5,b.col);}
+  if(b.phase===3){for(var h2=0;h2<3;h2++)eb(b.x,b.y,ang+h2*.3-.3,245,5,'#e879f9',1);
+   for(var c2=0;c2<4;c2++)eb(b.x,b.y,c2/4*PI2+b.t*.2,480,4,'#fff');}
+ }else{ /* 虚空吞噬者：逆向弹环 → 引力牵引 → 事件视界 */
+  var n5=14+ex*2;for(var v=0;v<n5;v++)eb(b.x,b.y,v/n5*PI2-b.t*.5,195,5,'#34d399');
+  for(var t2=-2;t2<=2;t2++)eb(b.x,b.y+20,ang+t2*.16,290,5,'#f43f5e');
+  if(b.phase>=2){for(var g=0;g<5;g++)eb(b.x+rnd(-50,50),b.y,rnd(0,PI2),160,5,'#6ee7b7',1);}
+  if(b.phase===3){for(var l2=0;l2<2;l2++){var la=Math.PI/2+l2*PI2/2;for(var z=-3;z<=3;z++)eb(b.x,b.y,la+z*.08,420,4,'#fff');}}
+  if(Math.random()<.35)addEnemy(Math.random()<.25?ELITE_KEYS[0]:'inter',b.x+rnd(-70,70),b.y+30,0,140,.8);
+ }
+ beep(140,70,.08,'square',.015);
 }
 
 /* ======================= 绘制 ======================= */
-function drawShip(x,y,size,col,tilt,engine,shape){
+/* 机身金属渐变按颜色缓存（渐变在绘制时受 CTM 变换，可安全复用），避免逐帧创建 */
+var gradCache={};
+function hullGrad(col){
+ if(gradCache[col])return gradCache[col];
+ var g=cx.createLinearGradient(-20,-24,18,20);
+ g.addColorStop(0,'#eafffb');g.addColorStop(.26,col);g.addColorStop(.72,'#101a3a');g.addColorStop(1,'#050a1c');
+ gradCache[col]=g;return g;
+}
+/* 战机模型：低面数主体 + 分层材质 + 座舱高光 + 翼尖灯 + 双推进器 + 受击闪光 */
+function drawShip(x,y,size,col,tilt,engine,shape,hurt,evo){
  cx.save();cx.translate(x,y);cx.rotate(tilt||0);cx.scale(size,size);
- cx.shadowColor=col;cx.shadowBlur=14;cx.fillStyle=col;
+ var t=performance.now()/1000;
+ var tip=shape==='striker'?10:shape==='phoenix'?19:shape==='phantom'?17:shape==='mecha'?20:shape==='drone'?15:17;
+ var tipY=shape==='striker'?4:shape==='phoenix'?4:shape==='phantom'?9:shape==='mecha'?2:shape==='drone'?6:8;
+ cx.shadowColor=col;cx.shadowBlur=evo?20:14;
  cx.beginPath();
  if(shape==='phoenix'){cx.moveTo(0,-24);cx.lineTo(9,-6);cx.lineTo(20,4);cx.lineTo(8,2);cx.lineTo(6,15);cx.lineTo(-6,15);cx.lineTo(-8,2);cx.lineTo(-20,4);cx.lineTo(-9,-6);}
  else if(shape==='phantom'){cx.moveTo(0,-26);cx.lineTo(7,-4);cx.lineTo(18,10);cx.lineTo(4,6);cx.lineTo(0,16);cx.lineTo(-4,6);cx.lineTo(-18,10);cx.lineTo(-7,-4);}
  else if(shape==='carrier'){cx.moveTo(0,-20);cx.lineTo(14,-10);cx.lineTo(20,8);cx.lineTo(9,16);cx.lineTo(-9,16);cx.lineTo(-20,8);cx.lineTo(-14,-10);}
+ else if(shape==='mecha'){cx.moveTo(0,-26);cx.lineTo(7,-11);cx.lineTo(13,-13);cx.lineTo(22,3);cx.lineTo(20,12);cx.lineTo(8,7);
+  cx.lineTo(6,17);cx.lineTo(-6,17);cx.lineTo(-8,7);cx.lineTo(-20,12);cx.lineTo(-22,3);cx.lineTo(-13,-13);cx.lineTo(-7,-11);}
+ else if(shape==='drone'){cx.moveTo(0,-16);cx.lineTo(6,-4);cx.lineTo(15,6);cx.lineTo(5,4);cx.lineTo(3,11);
+  cx.lineTo(-3,11);cx.lineTo(-5,4);cx.lineTo(-15,6);cx.lineTo(-6,-4);}
  else{cx.moveTo(0,-22);cx.lineTo(11,4);cx.lineTo(6,14);cx.lineTo(-6,14);cx.lineTo(-11,4);}
- cx.closePath();cx.fill();
- cx.fillStyle='#0b1128';cx.beginPath();cx.moveTo(0,-12);cx.lineTo(4,6);cx.lineTo(-4,6);cx.closePath();cx.fill();
- cx.fillStyle='#eafffb';cx.fillRect(-2,-8,4,9);
- if(shape==='carrier'){cx.fillStyle=col;cx.fillRect(-17,2,6,5);cx.fillRect(11,2,6,5);}
+ cx.closePath();cx.fillStyle=hurt?'#fff':hullGrad(col);cx.fill();
  cx.shadowBlur=0;
- if(engine){var f=8+Math.sin(performance.now()/45)*4;
-  cx.fillStyle='rgba(34,211,238,.85)';cx.beginPath();cx.moveTo(-5,13);cx.lineTo(0,13+f);cx.lineTo(5,13);cx.closePath();cx.fill();
-  cx.fillStyle='rgba(251,191,36,.7)';cx.beginPath();cx.moveTo(-2,13);cx.lineTo(0,13+f*.6);cx.lineTo(2,13);cx.closePath();cx.fill();}
+ /* 机翼内层装甲（材质层次） */
+ cx.globalAlpha=.5;cx.fillStyle='#0b1128';
+ cx.beginPath();cx.moveTo(-tip*.82,tipY-3);cx.lineTo(-tip*.3,8);cx.lineTo(-4,10);cx.lineTo(-4,tipY-6);cx.closePath();cx.fill();
+ cx.beginPath();cx.moveTo(tip*.82,tipY-3);cx.lineTo(tip*.3,8);cx.lineTo(4,10);cx.lineTo(4,tipY-6);cx.closePath();cx.fill();
+ cx.globalAlpha=1;
+ /* 面板线 / 机身棱线 */
+ cx.strokeStyle='rgba(255,255,255,.32)';cx.lineWidth=.8;
+ cx.beginPath();cx.moveTo(0,-18);cx.lineTo(0,10);
+ cx.moveTo(-tip*.8,tipY-2);cx.lineTo(-4,6);cx.moveTo(tip*.8,tipY-2);cx.lineTo(4,6);cx.stroke();
+ /* 座舱：暗色座舱盖 + 玻璃反光 + 高光条 */
+ cx.fillStyle='#08122c';cx.beginPath();cx.moveTo(0,-15);cx.lineTo(4.5,-2);cx.lineTo(3,7);cx.lineTo(-3,7);cx.lineTo(-4.5,-2);cx.closePath();cx.fill();
+ cx.fillStyle='rgba(120,235,255,.5)';cx.beginPath();cx.moveTo(0,-13);cx.lineTo(3,-3);cx.lineTo(0,1);cx.lineTo(-3,-3);cx.closePath();cx.fill();
+ cx.fillStyle='rgba(255,255,255,.85)';cx.fillRect(-.8,-11,1.6,5);
+ /* 机甲进化：肩甲与能量纹 */
+ if(evo){
+  cx.fillStyle=col;cx.globalAlpha=.85;
+  cx.fillRect(-13,-12,5,7);cx.fillRect(8,-12,5,7);
+  cx.strokeStyle='#fbbf24';cx.lineWidth=1;cx.globalAlpha=.7;
+  cx.beginPath();cx.moveTo(-7,4);cx.lineTo(-10,10);cx.moveTo(7,4);cx.lineTo(10,10);cx.stroke();cx.globalAlpha=1;
+ }
+ /* 翼尖航行灯 */
+ cx.fillStyle=col;cx.shadowColor=col;cx.shadowBlur=8;
+ cx.beginPath();cx.arc(-tip,tipY,1.8,0,PI2);cx.arc(tip,tipY,1.8,0,PI2);cx.fill();cx.shadowBlur=0;
+ /* 双推进器：喷口 + 三层火焰 */
+ if(engine){
+  var f=9+Math.sin(t*38)*4;
+  for(var s=-1;s<=1;s+=2){
+   var exx=s*5.5;
+   cx.fillStyle='#0b1128';cx.fillRect(exx-2.6,12,5.2,4);
+   cx.globalAlpha=.8;cx.fillStyle='#22d3ee';cx.beginPath();
+   cx.moveTo(exx-2.6,15);cx.lineTo(exx,15+f);cx.lineTo(exx+2.6,15);cx.closePath();cx.fill();
+   cx.fillStyle='#fbbf24';cx.beginPath();cx.moveTo(exx-1.5,15);cx.lineTo(exx,15+f*.62);cx.lineTo(exx+1.5,15);cx.closePath();cx.fill();
+   cx.globalAlpha=1;cx.fillStyle='#fff';cx.beginPath();cx.moveTo(exx-.8,15);cx.lineTo(exx,15+f*.3);cx.lineTo(exx+.8,15);cx.closePath();cx.fill();
+  }
+ }
+ /* 受击闪红 */
+ if(hurt){cx.globalAlpha=.55;cx.fillStyle='#f43f5e';cx.beginPath();cx.arc(0,0,19,0,PI2);cx.fill();cx.globalAlpha=1;}
  cx.restore();
 }
 function drawEnemy(e){
@@ -578,20 +843,148 @@ function drawEnemy(e){
   if(e.elite){cx.fillStyle='#fff';cx.font='bold 10px sans-serif';cx.textAlign='center';cx.fillText('精英 · '+e.name,e.x,by-4);}
  }
 }
+/* 各 BOSS 独立外形：低面数路径 + 分层材质 + 发光核心（约 10~16 个绘制调用） */
+var drawBossArt={
+ flagship:function(b,t,ph){
+  var r=b.r,c=b.flash>0?'#fff':b.col;
+  cx.fillStyle='#1b2444';cx.beginPath();
+  cx.moveTo(0,r*1.05);cx.lineTo(r*.55,r*.35);cx.lineTo(r*1.15,-r*.15);cx.lineTo(r*.95,-r*.6);
+  cx.lineTo(r*.3,-r*.42);cx.lineTo(0,-r*.85);cx.lineTo(-r*.3,-r*.42);cx.lineTo(-r*.95,-r*.6);
+  cx.lineTo(-r*1.15,-r*.15);cx.lineTo(-r*.55,r*.35);cx.closePath();cx.fill();
+  cx.fillStyle=c;cx.beginPath();
+  cx.moveTo(0,r*.92);cx.lineTo(r*.45,r*.3);cx.lineTo(r*1.0,-r*.1);cx.lineTo(r*.82,-r*.5);
+  cx.lineTo(r*.26,-r*.32);cx.lineTo(0,-r*.72);cx.lineTo(-r*.26,-r*.32);cx.lineTo(-r*.82,-r*.5);
+  cx.lineTo(-r*1.0,-r*.1);cx.lineTo(-r*.45,r*.3);cx.closePath();cx.fill();
+  cx.shadowBlur=0;
+  cx.strokeStyle='rgba(8,12,30,.8)';cx.lineWidth=2;cx.beginPath();
+  cx.moveTo(0,-r*.66);cx.lineTo(0,r*.85);cx.moveTo(-r*.8,-r*.42);cx.lineTo(-r*.3,r*.2);
+  cx.moveTo(r*.8,-r*.42);cx.lineTo(r*.3,r*.2);cx.stroke();
+  cx.fillStyle='#0b1128';cx.fillRect(-r*1.08,-r*.34,r*.24,r*.5);cx.fillRect(r*.84,-r*.34,r*.24,r*.5);
+  cx.fillStyle=b.core;cx.fillRect(-r*1.05,-r*.28,r*.18,r*.1);cx.fillRect(r*.87,-r*.28,r*.18,r*.1);
+  cx.fillStyle='rgba(255,255,255,.18)';cx.beginPath();cx.moveTo(0,-r*.68);cx.lineTo(r*.24,-r*.3);
+  cx.lineTo(0,-r*.05);cx.lineTo(-r*.24,-r*.3);cx.closePath();cx.fill();
+  cx.fillStyle='#0b1128';cx.beginPath();cx.arc(0,r*.05,r*.32,0,PI2);cx.fill();
+  cx.shadowColor=b.core;cx.shadowBlur=14;cx.fillStyle=b.core;
+  cx.beginPath();cx.arc(0,r*.05,r*.2+Math.sin(t*6)*2,0,PI2);cx.fill();cx.shadowBlur=0;
+  if(ph>=2){cx.strokeStyle=b.core;cx.globalAlpha=.5+Math.sin(t*8)*.2;cx.lineWidth=2;
+   cx.beginPath();cx.arc(0,r*.05,r*.42,0,PI2);cx.stroke();cx.globalAlpha=1;}
+  if(ph===3){cx.fillStyle='#f43f5e';for(var i=-1;i<=1;i+=2)
+   cx.fillRect(i*r*.7-2,-r*.5,4,4+Math.sin(t*10)*2);}
+ },
+ scorpion:function(b,t,ph){
+  var r=b.r,sw=Math.sin(t*3),c=b.flash>0?'#fff':b.col;
+  cx.shadowBlur=0;
+  cx.strokeStyle='#7c2d12';cx.lineWidth=r*.2;cx.lineCap='round';
+  cx.beginPath();cx.moveTo(0,-r*.3);cx.quadraticCurveTo(-r*.35,-r*1.05,r*.35*sw,-r*1.25);cx.stroke();
+  cx.fillStyle=b.core;cx.beginPath();cx.moveTo(r*.35*sw,-r*1.5);cx.lineTo(r*.35*sw-6,-r*1.2);
+  cx.lineTo(r*.35*sw+7,-r*1.22);cx.closePath();cx.fill();
+  for(var s=-1;s<=1;s+=2){
+   cx.save();cx.scale(s,1);
+   cx.strokeStyle='#9a3412';cx.lineWidth=r*.15;
+   cx.beginPath();cx.moveTo(r*.35,r*.1);cx.lineTo(r*.9,r*.4);cx.lineTo(r*1.12,r*.72+sw*5);cx.stroke();
+   cx.fillStyle=c;cx.beginPath();cx.moveTo(r*1.12,r*.72+sw*5);cx.lineTo(r*1.42,r*.52+sw*5);
+   cx.lineTo(r*1.3,r*.96+sw*5);cx.closePath();cx.fill();
+   cx.fillStyle=b.core;cx.beginPath();cx.arc(r*.95,r*.42,r*.09,0,PI2);cx.fill();
+   cx.restore();
+  }
+  cx.shadowColor=b.col;cx.shadowBlur=18;
+  cx.fillStyle='#1a1206';cx.beginPath();cx.ellipse(0,r*.18,r*.66,r*.9,0,0,PI2);cx.fill();
+  cx.fillStyle=c;cx.beginPath();cx.ellipse(0,r*.15,r*.58,r*.82,0,0,PI2);cx.fill();
+  cx.shadowBlur=0;
+  cx.strokeStyle='rgba(70,25,5,.75)';cx.lineWidth=2;
+  for(var j=0;j<3;j++){var yy=r*(-.1+j*.34);cx.beginPath();cx.moveTo(-r*.5,yy);cx.lineTo(r*.5,yy);cx.stroke();}
+  cx.strokeStyle=b.core;cx.lineWidth=2;cx.globalAlpha=.85;
+  cx.beginPath();cx.moveTo(-r*.22,-r*.3);cx.lineTo(-r*.05,r*.1);cx.lineTo(-r*.3,r*.5);
+  cx.moveTo(r*.25,-r*.25);cx.lineTo(r*.08,r*.2);cx.lineTo(r*.32,r*.6);cx.stroke();cx.globalAlpha=1;
+  cx.fillStyle='#0b1128';cx.beginPath();cx.arc(0,-r*.28,r*.26,0,PI2);cx.fill();
+  cx.shadowColor=b.core;cx.shadowBlur=14;cx.fillStyle=b.core;
+  cx.beginPath();cx.arc(0,-r*.28,r*.14+Math.sin(t*6)*2,0,PI2);cx.fill();cx.shadowBlur=0;
+  if(ph===3){cx.fillStyle='#f43f5e';cx.globalAlpha=.5+Math.sin(t*9)*.3;
+   cx.beginPath();cx.arc(0,r*.15,r*.72,0,PI2);cx.strokeStyle='#f43f5e';cx.lineWidth=3;cx.stroke();cx.globalAlpha=1;}
+ },
+ eye:function(b,t,ph){
+  var r=b.r,c=b.flash>0?'#fff':b.col;
+  cx.shadowBlur=0;cx.save();cx.rotate(t*.4);
+  cx.strokeStyle=b.col;cx.lineWidth=3;cx.globalAlpha=.8;
+  for(var i=0;i<8;i++){var a=i/8*PI2;cx.beginPath();cx.arc(0,0,r*1.02,a,a+.5);cx.stroke();}
+  cx.restore();cx.globalAlpha=1;
+  cx.globalAlpha=.16;cx.fillStyle=b.core;cx.beginPath();cx.arc(0,0,r*1.15,0,PI2);cx.fill();cx.globalAlpha=1;
+  cx.shadowColor=b.col;cx.shadowBlur=20;
+  cx.fillStyle='#120a24';cx.beginPath();cx.arc(0,0,r*.92,0,PI2);cx.fill();
+  cx.fillStyle=c;cx.beginPath();cx.arc(0,0,r*.78,0,PI2);cx.fill();
+  cx.shadowBlur=0;
+  cx.strokeStyle=b.core;cx.lineWidth=2;cx.globalAlpha=.6;
+  for(var k=0;k<12;k++){var a2=k/12*PI2+t*.3;cx.beginPath();
+   cx.moveTo(Math.cos(a2)*r*.5,Math.sin(a2)*r*.5);cx.lineTo(Math.cos(a2)*r*.74,Math.sin(a2)*r*.74);cx.stroke();}
+  cx.globalAlpha=1;
+  cx.fillStyle='#08040f';cx.beginPath();cx.arc(0,0,r*.42,0,PI2);cx.fill();
+  cx.shadowColor=b.core;cx.shadowBlur=16;cx.fillStyle=b.core;
+  cx.beginPath();cx.arc(0,0,r*.24+Math.sin(t*5)*3,0,PI2);cx.fill();cx.shadowBlur=0;
+  cx.fillStyle='#fff';cx.globalAlpha=.75;cx.beginPath();cx.arc(-r*.1,-r*.12,r*.07,0,PI2);cx.fill();cx.globalAlpha=1;
+  if(ph===3){cx.strokeStyle='#f43f5e';cx.lineWidth=3;cx.globalAlpha=.55+Math.sin(t*10)*.25;
+   cx.beginPath();cx.arc(0,0,r*1.12,0,PI2);cx.stroke();cx.globalAlpha=1;}
+ },
+ devourer:function(b,t,ph){
+  var r=b.r,c=b.flash>0?'#fff':b.col;
+  cx.shadowBlur=0;cx.save();cx.rotate(-t*.3);
+  cx.strokeStyle=b.col;cx.lineWidth=2;cx.globalAlpha=.6;
+  cx.beginPath();cx.ellipse(0,0,r*1.25,r*.5,0,0,PI2);cx.stroke();
+  cx.rotate(1.1);cx.beginPath();cx.ellipse(0,0,r*1.1,r*.44,0,0,PI2);cx.stroke();
+  cx.restore();cx.globalAlpha=1;
+  cx.shadowColor=b.col;cx.shadowBlur=22;cx.fillStyle='#0a1a14';cx.beginPath();
+  cx.moveTo(0,r);cx.lineTo(r*1.05,r*.15);cx.lineTo(r*1.05,-r*.5);cx.lineTo(r*.4,-r*.3);
+  cx.lineTo(0,-r);cx.lineTo(-r*.4,-r*.3);cx.lineTo(-r*1.05,-r*.5);cx.lineTo(-r*1.05,r*.15);cx.closePath();cx.fill();
+  cx.fillStyle=c;cx.beginPath();
+  cx.moveTo(0,r*.88);cx.lineTo(r*.92,r*.12);cx.lineTo(r*.92,-r*.42);cx.lineTo(r*.34,-r*.24);
+  cx.lineTo(0,-r*.86);cx.lineTo(-r*.34,-r*.24);cx.lineTo(-r*.92,-r*.42);cx.lineTo(-r*.92,r*.12);cx.closePath();cx.fill();
+  cx.shadowBlur=0;
+  cx.strokeStyle='rgba(4,20,14,.75)';cx.lineWidth=2;cx.beginPath();
+  cx.moveTo(0,-r*.8);cx.lineTo(0,-r*.5);cx.moveTo(-r*.9,-r*.4);cx.lineTo(-r*.4,-r*.2);
+  cx.moveTo(r*.9,-r*.4);cx.lineTo(r*.4,-r*.2);cx.stroke();
+  cx.fillStyle='#02060a';cx.beginPath();cx.arc(0,-r*.1,r*.42,0,PI2);cx.fill();
+  cx.strokeStyle=b.core;cx.lineWidth=3;cx.globalAlpha=.85;
+  cx.beginPath();cx.arc(0,-r*.1,r*.42+Math.sin(t*7)*2,0,PI2);cx.stroke();cx.globalAlpha=1;
+  cx.shadowColor=b.core;cx.shadowBlur=16;cx.fillStyle=b.core;
+  cx.beginPath();cx.arc(0,-r*.1,r*.13+Math.sin(t*9)*2,0,PI2);cx.fill();cx.shadowBlur=0;
+  for(var s=-1;s<=1;s+=2){cx.strokeStyle=b.col;cx.lineWidth=3;
+   cx.beginPath();cx.moveTo(s*r*.8,r*.4);cx.quadraticCurveTo(s*r*1.2,r*.9,s*r*.95,r*1.2+Math.sin(t*4+s)*5);cx.stroke();}
+  if(ph===3){cx.strokeStyle=b.core;cx.lineWidth=2;cx.globalAlpha=.5+Math.sin(t*8)*.3;
+   cx.beginPath();cx.arc(0,-r*.1,r*.66,0,PI2);cx.stroke();cx.globalAlpha=1;}
+ }
+};
 function drawBoss(b){
  cx.save();cx.translate(b.x,b.y);
- cx.shadowColor=b.col;cx.shadowBlur=24;
- cx.fillStyle=b.flash>0?'#fff':b.col;cx.beginPath();
- for(var i=0;i<b.poly.length;i++){var v=b.poly[i];if(i===0)cx.moveTo(v[0]*b.r,v[1]*b.r);else cx.lineTo(v[0]*b.r,v[1]*b.r);}
- cx.closePath();cx.fill();
+ cx.shadowColor=b.col;cx.shadowBlur=b.state==='dying'?40:26;
+ (drawBossArt[b.id]||drawBossArt.flagship)(b,b.t,b.phase,b.state);
  cx.shadowBlur=0;
- cx.fillStyle='#0b1128';cx.beginPath();cx.arc(0,0,b.r*.36,0,PI2);cx.fill();
- cx.fillStyle=b.core;cx.beginPath();cx.arc(0,0,b.r*.2+Math.sin(b.t*5)*2,0,PI2);cx.fill();
- cx.fillStyle=b.core;cx.fillRect(-b.r*.68,-b.r*.3,b.r*.2,b.r*.12);cx.fillRect(b.r*.48,-b.r*.3,b.r*.2,b.r*.12);
+ /* 弱点：发光环 + 纵向命中通道提示 */
+ if(b.state==='fight'){
+  cx.strokeStyle=b.core;cx.globalAlpha=.13;cx.lineWidth=1;cx.setLineDash([4,6]);
+  for(var q=0;q<b.weak.length;q++){var wk=b.weak[q];cx.beginPath();
+   cx.moveTo(wk[0],wk[1]+wk[2]);cx.lineTo(wk[0],b.r*1.4);cx.stroke();}
+  cx.setLineDash([]);cx.globalAlpha=1;
+  for(var i=0;i<b.weak.length;i++){var w=b.weak[i],pu=.6+Math.sin(b.t*6+i)*.25;
+   cx.strokeStyle=b.core;cx.globalAlpha=.3+pu*.45;cx.lineWidth=2;
+   cx.beginPath();cx.arc(w[0],w[1],w[2]+3+pu*3,0,PI2);cx.stroke();
+   cx.fillStyle=b.core;cx.globalAlpha=.1;cx.beginPath();cx.arc(w[0],w[1],w[2],0,PI2);cx.fill();}
+  cx.globalAlpha=1;
+ }
+ if(b.trans>0){cx.strokeStyle=b.core;cx.globalAlpha=b.trans;cx.lineWidth=4;
+  cx.beginPath();cx.arc(0,0,b.r*(1.35-b.trans*.15),0,PI2);cx.stroke();cx.globalAlpha=1;}
  cx.restore();
- var w=220;cx.fillStyle='rgba(0,0,0,.55)';cx.fillRect(W/2-w/2,12,w,7);
- cx.fillStyle=b.phase===3?'#f43f5e':b.phase===2?'#fb923c':'#a78bfa';cx.fillRect(W/2-w/2,12,w*Math.max(0,b.hp/b.max),7);
- cx.fillStyle='#e8eeff';cx.font='bold 11px sans-serif';cx.textAlign='center';cx.fillText('BOSS · '+b.name+' · 阶段 '+b.phase,W/2,34);
+}
+function drawBossHUD(b){
+ var w=300,x=W/2-w/2,y=14,h=9,ratio=Math.max(0,b.hp/b.max);
+ cx.fillStyle='rgba(0,0,0,.62)';cx.fillRect(x-2,y-2,w+4,h+4);
+ var g=cx.createLinearGradient(x,0,x+w,0);
+ g.addColorStop(0,b.phase===3?'#f43f5e':b.phase===2?'#fb923c':'#a78bfa');g.addColorStop(1,b.core);
+ cx.fillStyle=g;cx.fillRect(x,y,w*ratio,h);
+ cx.fillStyle='rgba(255,255,255,.7)';cx.fillRect(x+w*.333,y-2,2,h+4);cx.fillRect(x+w*.666,y-2,2,h+4);
+ cx.strokeStyle='rgba(255,255,255,.28)';cx.lineWidth=1;cx.strokeRect(x-2,y-2,w+4,h+4);
+ cx.fillStyle='#e8eeff';cx.font='bold 11px sans-serif';cx.textAlign='center';
+ cx.fillText('BOSS · '+b.name+'  |  阶段 '+b.phase+'/3 · '+b.phaseNames[b.phase-1],W/2,y+h+14);
+ cx.fillStyle=b.core;cx.font='10px sans-serif';
+ cx.fillText('弱点：'+b.weakName+' · 命中弱点 '+Math.round(b.weakMul*100)+'% 伤害'+(b.rank>0?'  |  强化 +'+b.rank:''),W/2,y+h+28);
 }
 function draw(){
  cx.clearRect(0,0,W,H);
@@ -616,18 +1009,26 @@ function draw(){
  if(started||G.over){
   var p=G.player;
   if(p.inv<=0||Math.floor(p.inv*14)%2===0){
-   for(var ai=0;ai<G.allies.length;ai++){var a=G.allies[ai];drawShip(a.x,a.y,.6,'#6ee7b7',0,true,'carrier');}
-   drawShip(p.x,p.y,1,p.col,p.tilt,true,p.shape);
+   for(var ai=0;ai<G.allies.length;ai++){var a=G.allies[ai];drawShip(a.x,a.y,.6+ (a.evo||0)*.06,'#6ee7b7',a.tilt||0,true,'drone',a.hit>0,a.evo||0);}
+   drawShip(p.x,p.y,1,p.col,p.tilt,true,p.shape,p.hitFx>0,p.evo||0);
    if(p.shield>0){cx.strokeStyle='rgba(56,189,248,.75)';cx.lineWidth=2;cx.setLineDash([5,4]);cx.beginPath();cx.arc(p.x,p.y,22,0,PI2);cx.stroke();cx.setLineDash([]);}
   }
  }
- for(var n=0;n<G.parts.length;n++){var pa=G.parts[n];cx.globalAlpha=Math.max(0,pa.life/pa.max);cx.fillStyle=pa.col;cx.beginPath();cx.arc(pa.x,pa.y,pa.r,0,PI2);cx.fill();}
+ for(var n=0;n<G.parts.length;n++){var pa=G.parts[n];cx.globalAlpha=Math.max(0,pa.life/pa.max);cx.fillStyle=pa.col;
+  if(pa.sq){cx.save();cx.translate(pa.x,pa.y);cx.rotate(pa.rot||0);cx.fillRect(-pa.r,-pa.r*.5,pa.r*2,pa.r);cx.restore();}
+  else{cx.beginPath();cx.arc(pa.x,pa.y,pa.r,0,PI2);cx.fill();}}
  cx.globalAlpha=1;
  for(var rr=0;rr<G.rings.length;rr++){var rg=G.rings[rr],q=rg.t/rg.max;cx.strokeStyle=rg.col;cx.globalAlpha=1-q;cx.lineWidth=3*(1-q)+1;cx.beginPath();cx.arc(rg.x,rg.y,rg.r0+(rg.r1-rg.r0)*q,0,PI2);cx.stroke();}
  cx.globalAlpha=1;
  for(var tx=0;tx<G.texts.length;tx++){var tt=G.texts[tx],q2=tt.t/tt.max;cx.globalAlpha=1-q2;cx.fillStyle=tt.col;cx.textAlign='center';cx.font=(tt.big?'bold 24px':'bold 13px')+' sans-serif';cx.fillText(tt.text,tt.x,tt.y-q2*36);}
  cx.globalAlpha=1;
  cx.restore();
+ if(G.boss)drawBossHUD(G.boss);
+ if(G.bossWarn>0){var wa=Math.min(1,G.bossWarn)*(.55+.45*Math.abs(Math.sin(G.t*9)));
+  cx.globalAlpha=wa;cx.fillStyle='#f43f5e';
+  cx.fillRect(0,H*.37,W,3);cx.fillRect(0,H*.37+42,W,3);
+  cx.font='bold 15px sans-serif';cx.textAlign='center';cx.fillText('WARNING · BOSS APPROACHING',W/2,H*.37+28);
+  cx.globalAlpha=1;}
  if(G.flash>0){cx.fillStyle='rgba(255,255,255,'+(G.flash*.55)+')';cx.fillRect(0,0,W,H);}
  if(G.bombFx>0){cx.strokeStyle='rgba(34,211,238,'+G.bombFx+')';cx.lineWidth=6*G.bombFx;cx.beginPath();cx.arc(W/2,H/2,(1-G.bombFx)*600,0,PI2);cx.stroke();}
  var p2=G.player;
@@ -644,7 +1045,9 @@ function updateUI(){
  var d=DIFF[selDiff],sh=SHIPS[selShip];
  els.meta.innerHTML='<span>难度 <b class="'+(d.exp?'hot':'')+'">'+d.name+(d.exp?' · 指数':'')+'</b></span>'
   +'<span>战机 <b>'+sh.name+'</b></span>'
-  +(G.player.canSummon?'<span>能量 <b>'+G.player.energy+'</b></span><span>友机 <b>'+G.allies.length+'/5</b></span>':'<span>击落 <b>'+G.kills+'</b></span>');
+  +(G.player.canSummon?'<span>能量 <b>'+G.player.energy+'</b></span><span>僚机 <b>'+G.allies.length+'/'+MAX_ALLIES+'</b></span>'
+   +'<span>机甲 <b>LV'+G.player.evo+' '+(G.player.evo<EVO_NEED.length?'('+G.player.evoCharge+'/'+EVO_NEED[G.player.evo]+')':'MAX')+'</b></span>'
+   :'<span>击落 <b>'+G.kills+'</b></span>');
 }
 
 /* ======================= 输入 ======================= */
